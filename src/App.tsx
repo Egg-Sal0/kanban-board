@@ -1,54 +1,107 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import Auth from './components/Auth'
 import Board from './components/Board'
 import CardModal from './components/CardModal'
-import { COLUMNS, PRIORITIES } from './types'
+import { supabase } from './lib/supabase'
+import { sanitizeCard, sanitizeCards } from './lib/validate'
+import { PRIORITIES } from './types'
 import type { CardData, Priority, Status } from './types'
 
-const STORAGE_KEY = 'kanban-board-v1'
+const LOCAL_KEY = 'kanban-board-v1' // cards saved in this browser before accounts existed
 const UNDO_MS = 6000
 
-function load(): CardData[] {
+type Row = {
+  id: string
+  title: string
+  assignee: string
+  priority: string
+  due_date: string | null
+  status: string
+  position: number
+}
+
+const toRow = (c: CardData) => ({
+  id: c.id,
+  title: c.title,
+  assignee: c.assignee,
+  priority: c.priority,
+  due_date: c.dueDate || null,
+  status: c.status,
+  position: c.position,
+})
+
+const fromRow = (r: Row, i: number) => sanitizeCard({ ...r, dueDate: r.due_date }, i)
+
+function readLocal(): CardData[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? (JSON.parse(raw) as CardData[]) : []
+    return sanitizeCards(JSON.parse(localStorage.getItem(LOCAL_KEY) ?? '[]'))
   } catch {
     return []
   }
 }
 
-function isValidCards(data: unknown): data is CardData[] {
-  const statuses = COLUMNS.map((c) => c.id) as string[]
-  return (
-    Array.isArray(data) &&
-    data.every(
-      (c) =>
-        c &&
-        typeof c.id === 'string' &&
-        typeof c.title === 'string' &&
-        statuses.includes(c.status) &&
-        PRIORITIES.includes(c.priority),
-    )
-  )
-}
+const byPosition = (a: CardData, b: CardData) => a.position - b.position
+const nextPosition = (cs: CardData[]) => cs.reduce((m, c) => Math.max(m, c.position), 0) + 1
 
 type ModalState = { card: CardData | null; status: Status } | null
-type Deleted = { card: CardData; index: number } | null
 
 export default function App() {
-  const [cards, setCards] = useState<CardData[]>(load)
+  const [session, setSession] = useState<Session | null>(null)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session)
+      setReady(true)
+    })
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s))
+    return () => data.subscription.unsubscribe()
+  }, [])
+
+  if (!ready) return <div className="welcome">Loading…</div>
+  if (!session) return <Auth />
+  // key resets all board state when a different person signs in
+  return <BoardApp key={session.user.id} email={session.user.email ?? ''} />
+}
+
+function BoardApp({ email }: { email: string }) {
+  const [cards, setCards] = useState<CardData[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [modal, setModal] = useState<ModalState>(null)
-  const [deleted, setDeleted] = useState<Deleted>(null)
+  const [deleted, setDeleted] = useState<CardData | null>(null)
   const [query, setQuery] = useState('')
   const [assigneeFilter, setAssigneeFilter] = useState('')
   const [priorityFilter, setPriorityFilter] = useState<Priority | ''>('')
+  const [localCards, setLocalCards] = useState<CardData[]>(readLocal)
   const undoTimer = useRef<number | undefined>(undefined)
   const fileInput = useRef<HTMLInputElement>(null)
 
+  const reload = useCallback(async () => {
+    const { data, error } = await supabase.from('cards').select('*').order('position', { ascending: true })
+    if (error) {
+      setError("Couldn't load your cards. Check your connection and try again.")
+    } else {
+      setCards((data as Row[]).map(fromRow).filter((c): c is CardData => c !== null))
+    }
+    setLoading(false)
+  }, [])
+
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cards))
-  }, [cards])
+    reload()
+  }, [reload])
 
   useEffect(() => () => window.clearTimeout(undoTimer.current), [])
+
+  // Run a database write. If it fails, tell the user and re-sync from the server so the screen never lies.
+  const run = async (p: PromiseLike<{ error: unknown }>, failMessage: string) => {
+    const { error } = await p
+    if (error) {
+      setError(failMessage)
+      reload()
+    }
+  }
 
   const assignees = useMemo(
     () => [...new Set(cards.map((c) => c.assignee).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
@@ -66,51 +119,67 @@ export default function App() {
     )
   }, [cards, query, assigneeFilter, priorityFilter])
 
-  const save = (data: Omit<CardData, 'id'>, existing: CardData | null) => {
+  const save = (data: Omit<CardData, 'id' | 'position'>, existing: CardData | null) => {
     if (existing) {
       setCards((cs) => cs.map((c) => (c.id === existing.id ? { ...c, ...data } : c)))
+      run(
+        supabase
+          .from('cards')
+          .update({
+            title: data.title,
+            assignee: data.assignee,
+            priority: data.priority,
+            due_date: data.dueDate || null,
+            status: data.status,
+          })
+          .eq('id', existing.id),
+        "Couldn't save your changes.",
+      )
     } else {
-      setCards((cs) => [...cs, { ...data, id: crypto.randomUUID() }])
+      const card: CardData = { ...data, id: crypto.randomUUID(), position: nextPosition(cards) }
+      setCards((cs) => [...cs, card])
+      run(supabase.from('cards').insert(toRow(card)), "Couldn't create the card.")
     }
     setModal(null)
   }
 
   const remove = (id: string) => {
-    const index = cards.findIndex((c) => c.id === id)
-    if (index === -1) return
-    setDeleted({ card: cards[index], index })
+    const card = cards.find((c) => c.id === id)
+    if (!card) return
+    setDeleted(card)
     setCards((cs) => cs.filter((c) => c.id !== id))
     setModal(null)
     window.clearTimeout(undoTimer.current)
     undoTimer.current = window.setTimeout(() => setDeleted(null), UNDO_MS)
+    run(supabase.from('cards').delete().eq('id', id), "Couldn't delete the card.")
   }
 
   const undoDelete = () => {
     if (!deleted) return
-    const { card, index } = deleted
-    setCards((cs) => {
-      const next = [...cs]
-      next.splice(Math.min(index, next.length), 0, card)
-      return next
-    })
+    const card = deleted
+    setCards((cs) => [...cs, card].sort(byPosition))
+    run(supabase.from('cards').insert(toRow(card)), "Couldn't restore the card.")
     window.clearTimeout(undoTimer.current)
     setDeleted(null)
   }
 
-  // Move a card to a column, placing it before `beforeId` (or at the end of the board order).
-  const move = (id: string, status: Status, beforeId: string | null) =>
-    setCards((cs) => {
-      const card = cs.find((c) => c.id === id)
-      if (!card || id === beforeId) return cs
-      const rest = cs.filter((c) => c.id !== id)
-      const moved = { ...card, status }
-      const at = beforeId ? rest.findIndex((c) => c.id === beforeId) : -1
-      if (at === -1) return [...rest, moved]
-      rest.splice(at, 0, moved)
-      return rest
-    })
+  // Move a card to a column, placing it before `beforeId` (or at the end).
+  const move = (id: string, status: Status, beforeId: string | null) => {
+    const card = cards.find((c) => c.id === id)
+    if (!card || id === beforeId) return
+    const rest = cards.filter((c) => c.id !== id)
+    const at = beforeId ? rest.findIndex((c) => c.id === beforeId) : -1
+    let position: number
+    if (at === -1) position = nextPosition(rest)
+    else if (at === 0) position = rest[0].position - 1
+    else position = (rest[at - 1].position + rest[at].position) / 2
+    const moved = { ...card, status, position }
+    setCards(at === -1 ? [...rest, moved] : [...rest.slice(0, at), moved, ...rest.slice(at)])
+    run(supabase.from('cards').update({ status, position }).eq('id', id), "Couldn't move the card.")
+  }
 
   const exportJson = () => {
+    if (!window.confirm('The backup file includes the titles and assignee names on your cards. Keep it somewhere private. Download it?')) return
     const blob = new Blob([JSON.stringify(cards, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -120,15 +189,34 @@ export default function App() {
     URL.revokeObjectURL(url)
   }
 
+  // Adds cards from a list (file or browser storage) to the board as NEW cards; never overwrites existing ones.
+  const addMany = async (incoming: CardData[], failMessage: string) => {
+    const base = nextPosition(cards)
+    const rows = incoming.map((c, i) => toRow({ ...c, id: crypto.randomUUID(), position: base + i }))
+    const { error } = await supabase.from('cards').insert(rows)
+    if (error) setError(failMessage)
+    await reload()
+    return !error
+  }
+
   const importJson = async (file: File | undefined) => {
     if (!file) return
+    if (file.size > 2_000_000) return window.alert('That file is too large to be a board backup.')
+    let incoming: CardData[] = []
     try {
-      const data: unknown = JSON.parse(await file.text())
-      if (!isValidCards(data)) throw new Error('bad shape')
-      if (cards.length && !window.confirm(`Replace your ${cards.length} current card(s) with ${data.length} imported card(s)?`)) return
-      setCards(data)
+      incoming = sanitizeCards(JSON.parse(await file.text()))
     } catch {
-      window.alert("That file doesn't look like a board exported from this app.")
+      /* handled below */
+    }
+    if (!incoming.length) return window.alert("That file doesn't contain any usable cards.")
+    if (!window.confirm(`Add ${incoming.length} card(s) from this file to your board?`)) return
+    await addMany(incoming, "Couldn't import those cards.")
+  }
+
+  const importLocal = async () => {
+    if (await addMany(localCards, "Couldn't import your saved cards.")) {
+      localStorage.removeItem(LOCAL_KEY)
+      setLocalCards([])
     }
   }
 
@@ -173,10 +261,10 @@ export default function App() {
             </button>
           )}
           <span className="divider" />
-          <button className="btn" onClick={exportJson} disabled={!cards.length} title="Download a backup of the board">
+          <button className="btn" onClick={exportJson} disabled={!cards.length} title="Download a backup (contains names)">
             Export
           </button>
-          <button className="btn" onClick={() => fileInput.current?.click()} title="Restore from a backup file">
+          <button className="btn" onClick={() => fileInput.current?.click()} title="Add cards from a backup file">
             Import
           </button>
           <input
@@ -192,13 +280,37 @@ export default function App() {
           <button className="btn primary" onClick={() => setModal({ card: null, status: 'backlog' })}>
             + Add Card
           </button>
+          <span className="divider" />
+          <span className="whoami" title={email}>
+            {email}
+          </span>
+          <button className="btn" onClick={() => supabase.auth.signOut()}>
+            Sign out
+          </button>
         </div>
       </header>
 
-      {cards.length === 0 && (
+      {error && (
+        <div className="banner error" role="alert">
+          <span>{error}</span>
+          <button onClick={() => setError('')}>Dismiss</button>
+        </div>
+      )}
+
+      {localCards.length > 0 && !loading && (
+        <div className="banner info">
+          <span>
+            Found {localCards.length} card(s) saved in this browser from before sign-in. Add them to your account?
+          </span>
+          <button onClick={importLocal}>Import</button>
+          <button onClick={() => setLocalCards([])}>Not now</button>
+        </div>
+      )}
+
+      {!loading && cards.length === 0 && (
         <div className="welcome">
           <strong>No cards yet.</strong> Click <em>+ Add Card</em> to create one, then drag cards between columns as work
-          progresses. Your board is saved in this browser.
+          progresses. Your cards are private to your account.
         </div>
       )}
 
@@ -224,7 +336,7 @@ export default function App() {
 
       {deleted && (
         <div className="toast" role="status">
-          <span>Deleted “{deleted.card.title}”</span>
+          <span>Deleted “{deleted.title}”</span>
           <button onClick={undoDelete}>Undo</button>
         </div>
       )}

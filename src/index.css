@@ -52,4 +52,22 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #f1f3f6; color
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 16px; padding: 10px 14px; background: #1f2937; color: #fff; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: .9rem; }
 .toast button { border: none; background: none; color: #a5b4fc; font-weight: 700; cursor: pointer; font-size: .9rem; }
 .toast button:hover { color: #fff; }
+.auth-wrap { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.auth-card { background: #fff; border-radius: 12px; padding: 28px; width: min(380px, 100%); display: flex; flex-direction: column; gap: 12px; box-shadow: 0 4px 24px rgba(0,0,0,.08); }
+.auth-card h1 { margin: 0; font-size: 1.4rem; }
+.auth-sub { margin: 0; color: #6b7280; font-size: .9rem; }
+.auth-card label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; font-weight: 600; }
+.auth-card input { padding: 9px; border: 1px solid #d1d5db; border-radius: 6px; font-size: .95rem; font-weight: 400; }
+.auth-msg { padding: 8px 10px; border-radius: 6px; font-size: .85rem; }
+.auth-msg.error { background: #fee2e2; color: #991b1b; }
+.auth-msg.info { background: #e0e7ff; color: #3730a3; }
+.auth-note { margin: 0; font-size: .78rem; color: #6b7280; text-align: center; }
+.link-btn { border: none; background: none; color: #4f46e5; cursor: pointer; font-size: .85rem; padding: 0; }
+.link-btn:hover { text-decoration: underline; }
+.whoami { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; color: #6b7280; }
+.banner { display: flex; align-items: center; gap: 12px; margin: 16px 24px 0; padding: 10px 14px; border-radius: 8px; font-size: .9rem; }
+.banner span { flex: 1; }
+.banner button { border: none; background: none; font-weight: 700; cursor: pointer; font-size: .85rem; }
+.banner.error { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+.banner.info { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; }
 @media (max-width: 900px) { .board { grid-template-columns: repeat(4, 260px); } }

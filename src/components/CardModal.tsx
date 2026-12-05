@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { COLUMNS, PRIORITIES } from '../types'
+import { LIMITS } from '../lib/validate'
 import type { CardData, Priority, Status } from '../types'
 
 interface Props {
   card: CardData | null
   initialStatus: Status
   assignees: string[]
-  onSave: (data: Omit<CardData, 'id'>) => void
+  onSave: (data: Omit<CardData, 'id' | 'position'>) => void
   onDelete?: () => void
   onClose: () => void
 }
@@ -44,7 +45,7 @@ export default function CardModal({ card, initialStatus, assignees, onSave, onDe
         <h2>{card ? 'Edit Card' : 'New Card'}</h2>
         <label>
           Title
-          <input value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
+          <input value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus maxLength={LIMITS.title} />
         </label>
         <label>
           Status
@@ -58,7 +59,7 @@ export default function CardModal({ card, initialStatus, assignees, onSave, onDe
         </label>
         <label>
           Assignee <span className="optional">(optional)</span>
-          <input value={assignee} onChange={(e) => setAssignee(e.target.value)} list="assignee-options" />
+          <input value={assignee} onChange={(e) => setAssignee(e.target.value)} list="assignee-options" maxLength={LIMITS.assignee} />
           <datalist id="assignee-options">
             {assignees.map((a) => (
               <option key={a} value={a} />
