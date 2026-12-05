@@ -4,12 +4,14 @@ import Column from './Column'
 
 interface Props {
   cards: CardData[]
-  onMove: (id: string, status: Status) => void
+  filtering: boolean
+  onMove: (id: string, status: Status, beforeId: string | null) => void
   onEdit: (card: CardData) => void
   onDelete: (id: string) => void
+  onAdd: (status: Status) => void
 }
 
-export default function Board({ cards, onMove, onEdit, onDelete }: Props) {
+export default function Board({ cards, filtering, onMove, onEdit, onDelete, onAdd }: Props) {
   return (
     <main className="board">
       {COLUMNS.map((col) => (
@@ -18,9 +20,11 @@ export default function Board({ cards, onMove, onEdit, onDelete }: Props) {
           id={col.id}
           label={col.label}
           cards={cards.filter((c) => c.status === col.id)}
+          filtering={filtering}
           onMove={onMove}
           onEdit={onEdit}
           onDelete={onDelete}
+          onAdd={onAdd}
         />
       ))}
     </main>

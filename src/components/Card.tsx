@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { CardData } from '../types'
 
 interface Props {
@@ -17,21 +18,26 @@ function formatDate(d: string) {
 }
 
 export default function Card({ card, onEdit, onDelete }: Props) {
-  const overdue =
-    card.status !== 'done' && card.dueDate && card.dueDate < new Date().toLocaleDateString('en-CA')
+  const [dragging, setDragging] = useState(false)
+  const today = new Date().toLocaleDateString('en-CA')
+  const open = card.status !== 'done' && Boolean(card.dueDate)
+  const overdue = open && card.dueDate < today
+  const dueToday = open && card.dueDate === today
 
   return (
     <article
-      className="card"
+      className={`card${dragging ? ' dragging' : ''}`}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData('text/plain', card.id)
         e.dataTransfer.effectAllowed = 'move'
+        setDragging(true)
       }}
+      onDragEnd={() => setDragging(false)}
       onClick={() => onEdit(card)}
     >
       <div className="card-top">
-        <h3>{card.title}</h3>
+        <h3 title={card.title}>{card.title}</h3>
         <button
           className="icon-btn"
           aria-label={`Delete ${card.title}`}
@@ -47,7 +53,11 @@ export default function Card({ card, onEdit, onDelete }: Props) {
         <span className={`badge ${card.priority.toLowerCase()}`}>{card.priority}</span>
         <span className="assignee">{card.assignee || 'Unassigned'}</span>
       </div>
-      <div className={`due${overdue ? ' overdue' : ''}`}>Due: {formatDate(card.dueDate)}</div>
+      <div className={`due${overdue ? ' overdue' : ''}${dueToday ? ' today' : ''}`}>
+        Due: {formatDate(card.dueDate)}
+        {overdue && <span className="chip overdue-chip">Overdue</span>}
+        {dueToday && <span className="chip today-chip">Today</span>}
+      </div>
     </article>
   )
 }
