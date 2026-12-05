@@ -27,9 +27,13 @@ export default function Auth() {
 
   return (
     <main className="auth-wrap">
+      <div className="auth-stack">
       <form className="auth-card" onSubmit={submit}>
         <h1>Team Kanban Board</h1>
-        <p className="auth-sub">{mode === 'in' ? 'Sign in to see your cards.' : 'Create an account.'}</p>
+        <p className="auth-sub">
+          A private, accessible kanban board for organizing your tasks.{' '}
+          {mode === 'in' ? 'Sign in to see your cards.' : 'Create an account to get started.'}
+        </p>
         <label>
           Email
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus autoComplete="email" />
@@ -72,6 +76,23 @@ export default function Auth() {
         </button>
         <p className="auth-note">Your cards are private. Only you can see and change them.</p>
       </form>
+      {/* Keep this wording in step with the static first-paint block in index.html. */}
+      <section className="auth-about" aria-labelledby="about-title">
+        <h2 id="about-title">What it does</h2>
+        <ul>
+          <li>Four columns: Backlog, In Progress, In Review and Done.</li>
+          <li>Drag cards, or move them with a keyboard-friendly menu.</li>
+          <li>Priorities, assignees and due dates, with overdue highlights.</li>
+          <li>Search and filter by assignee or priority.</li>
+          <li>Private by design: each account sees only its own cards.</li>
+        </ul>
+      </section>
+      <footer className="auth-footer">
+        <a href="https://github.com/Egg-Sal0/kanban-board" rel="noopener">
+          Source code on GitHub
+        </a>
+      </footer>
+      </div>
     </main>
   )
 }

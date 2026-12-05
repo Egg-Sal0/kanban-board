@@ -3,10 +3,54 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Team Kanban Board</title>
+    <title>Team Kanban Board: a private, accessible kanban board</title>
+    <meta
+      name="description"
+      content="A private, accessible kanban board. Organize tasks across Backlog, In Progress, In Review and Done, with drag-and-drop or keyboard moves. Your cards stay yours."
+    />
+    <meta name="theme-color" content="#4f46e5" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!-- Social previews. Absolute og:url / og:image / canonical / JSON-LD / sitemap are added at build time when VITE_SITE_URL is set. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Team Kanban Board" />
+    <meta property="og:title" content="Team Kanban Board: a private, accessible kanban board" />
+    <meta
+      property="og:description"
+      content="Organize tasks across Backlog, In Progress, In Review and Done, with drag-and-drop or keyboard moves. Your cards stay yours."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Team Kanban Board: a private, accessible kanban board" />
+    <meta
+      name="twitter:description"
+      content="Organize tasks across Backlog, In Progress, In Review and Done, with drag-and-drop or keyboard moves."
+    />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Static first paint: read by crawlers and AI fetchers that don't run JavaScript. React replaces it on load.
+           Keep the wording in step with src/components/Auth.tsx. -->
+      <main class="auth-wrap">
+        <div class="auth-stack">
+          <div class="auth-card">
+            <h1>Team Kanban Board</h1>
+            <p class="auth-sub">A private, accessible kanban board for organizing your tasks.</p>
+          </div>
+          <section class="auth-about" aria-labelledby="about-title">
+            <h2 id="about-title">What it does</h2>
+            <ul>
+              <li>Four columns: Backlog, In Progress, In Review and Done.</li>
+              <li>Drag cards, or move them with a keyboard-friendly menu.</li>
+              <li>Priorities, assignees and due dates, with overdue highlights.</li>
+              <li>Search and filter by assignee or priority.</li>
+              <li>Private by design: each account sees only its own cards.</li>
+            </ul>
+            <noscript><p>This app needs JavaScript turned on to sign in and manage cards.</p></noscript>
+          </section>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

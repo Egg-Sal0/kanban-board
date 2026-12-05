@@ -1,0 +1,17 @@
+# Team Kanban Board
+
+> A private, accessible kanban board for organizing tasks. Each person signs in with an account and sees only their own cards.
+
+## What it does
+- Four columns: Backlog, In Progress, In Review, Done.
+- Cards have a title, status, priority (High, Medium, Low), optional assignee and optional due date, with overdue and due-today highlights.
+- Move cards by dragging, or with the "Move…" menu (keyboard, screen reader and touch friendly).
+- Search, and filter by assignee or priority.
+- Undo after deleting a card. Export and import a JSON backup.
+
+## Privacy and accessibility
+- Cards are stored in a Supabase Postgres database with Row Level Security: only a card's creator can read or change it.
+- Built to WCAG 2.2 AA practices: keyboard operable, screen-reader announcements, sufficient color contrast.
+
+## Source
+- Code and setup instructions: https://github.com/Egg-Sal0/kanban-board
