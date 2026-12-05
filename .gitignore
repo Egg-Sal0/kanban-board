@@ -24,3 +24,8 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+.vercel
+.env*
+
+# keep the committed template even though .env* is ignored
+!.env.example

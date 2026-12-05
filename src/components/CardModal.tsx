@@ -19,6 +19,7 @@ export default function CardModal({ card, initialStatus, assignees, onSave, onDe
   const [dueDate, setDueDate] = useState(card?.dueDate ?? '')
   const [status, setStatus] = useState<Status>(card?.status ?? initialStatus)
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const titleRef = useRef<HTMLInputElement>(null)
 
   // A native modal <dialog> traps focus, makes the page behind inert, and handles Escape.
   // On close we return focus to whatever opened it (or to the "+ Add Card" button if that card is gone).
@@ -27,6 +28,9 @@ export default function CardModal({ card, initialStatus, assignees, onSave, onDe
     if (!dialog) return
     const opener = document.activeElement as HTMLElement | null
     dialog.showModal()
+    // Focus the first field once the dialog is actually open. (React's autoFocus runs while the dialog is still
+    // closed, so it can't be relied on across browsers.)
+    titleRef.current?.focus()
     return () => {
       dialog.close()
       if (opener && document.contains(opener)) opener.focus()
@@ -67,9 +71,12 @@ export default function CardModal({ card, initialStatus, assignees, onSave, onDe
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+            ref={titleRef}
             required
-            autoFocus
             maxLength={LIMITS.title}
+            // "required" alone accepts spaces; the database rejects an empty title, so require a real character.
+            pattern=".*\S.*"
+            title="Enter a title (spaces alone don't count)"
           />
         </label>
         <label>

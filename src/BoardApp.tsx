@@ -63,7 +63,7 @@ export default function BoardApp({ email }: { email: string }) {
   const pendingFocus = useRef<string | null>(null)
 
   // Screen-reader announcements (polite live region). The non-breaking space lets an identical message repeat.
-  const announce = (message: string) => setAnnouncement((prev) => (prev === message ? message + 'Â ' : message))
+  const announce = (message: string) => setAnnouncement((prev) => (prev === message ? message + ' ' : message))
 
   const reload = useCallback(async () => {
     const { data, error } = await supabase.from('cards').select('*').order('position', { ascending: true })
@@ -151,12 +151,12 @@ export default function BoardApp({ email }: { email: string }) {
           .eq('id', existing.id),
         "Couldn't save your changes.",
       )
-      announce(`Saved â€œ${data.title}â€.`)
+      announce(`Saved “${data.title}”.`)
     } else {
       const card: CardData = { ...data, id: crypto.randomUUID(), position: nextPosition(cards) }
       setCards((cs) => [...cs, card])
       run(supabase.from('cards').insert(toRow(card)), "Couldn't create the card.")
-      announce(`Added â€œ${card.title}â€ to ${labelOf(card.status)}.`)
+      announce(`Added “${card.title}” to ${labelOf(card.status)}.`)
     }
     setModal(null)
   }
@@ -182,7 +182,7 @@ export default function BoardApp({ email }: { email: string }) {
     pauseUndoTimer()
     setDeleted(null)
     pendingFocus.current = card.id
-    announce(`Restored â€œ${card.title}â€.`)
+    announce(`Restored “${card.title}”.`)
   }
 
   // Move a card to a column, placing it before `beforeId` (or at the end).
@@ -207,18 +207,18 @@ export default function BoardApp({ email }: { email: string }) {
       const i = column.findIndex((c) => c.id === card.id)
       const j = action === 'up' ? i - 1 : i + 1
       if (j < 0 || j >= column.length) {
-        announce(`â€œ${card.title}â€ is already at the ${action === 'up' ? 'top' : 'bottom'} of ${labelOf(card.status)}.`)
+        announce(`“${card.title}” is already at the ${action === 'up' ? 'top' : 'bottom'} of ${labelOf(card.status)}.`)
         return
       }
       const before = action === 'up' ? column[j].id : (column[j + 1]?.id ?? null)
       pendingFocus.current = card.id
       move(card.id, card.status, before)
-      announce(`Moved â€œ${card.title}â€ ${action}: position ${j + 1} of ${column.length} in ${labelOf(card.status)}.`)
+      announce(`Moved “${card.title}” ${action}: position ${j + 1} of ${column.length} in ${labelOf(card.status)}.`)
     } else {
       const total = cards.filter((c) => c.status === action).length + 1
       pendingFocus.current = card.id
       move(card.id, action, null)
-      announce(`Moved â€œ${card.title}â€ to ${labelOf(action)}: position ${total} of ${total}.`)
+      announce(`Moved “${card.title}” to ${labelOf(action)}: position ${total} of ${total}.`)
     }
   }
 
@@ -276,7 +276,7 @@ export default function BoardApp({ email }: { email: string }) {
           <input
             type="search"
             className="search"
-            placeholder="Search title or assigneeâ€¦"
+            placeholder="Search title or assignee…"
             aria-label="Search cards by title or assignee"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -374,7 +374,7 @@ export default function BoardApp({ email }: { email: string }) {
       {!loading && cards.length === 0 && (
         <div className="welcome">
           <strong>No cards yet.</strong> Choose <em>+ Add Card</em> to create one. Move cards between columns by dragging,
-          or with the â€œMoveâ€¦â€ menu on each card. Your cards are private to your account.
+          or with the “Move…” menu on each card. Your cards are private to your account.
         </div>
       )}
 
@@ -411,7 +411,7 @@ export default function BoardApp({ email }: { email: string }) {
           onBlur={startUndoTimer}
           onKeyDown={(e) => e.key === 'Escape' && dismissToast()}
         >
-          <span>Deleted â€œ{deleted.title}â€</span>
+          <span>Deleted “{deleted.title}”</span>
           <button onClick={undoDelete}>Undo</button>
         </div>
       )}
