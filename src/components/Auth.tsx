@@ -26,7 +26,7 @@ export default function Auth() {
   }
 
   return (
-    <div className="auth-wrap">
+    <main className="auth-wrap">
       <form className="auth-card" onSubmit={submit}>
         <h1>Team Kanban Board</h1>
         <p className="auth-sub">{mode === 'in' ? 'Sign in to see your cards.' : 'Create an account.'}</p>
@@ -44,10 +44,19 @@ export default function Auth() {
             minLength={8}
             maxLength={72}
             autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+            aria-describedby={mode === 'up' ? 'pw-hint' : undefined}
           />
-          {mode === 'up' && <span className="optional">At least 8 characters.</span>}
+          {mode === 'up' && (
+            <span className="optional" id="pw-hint">
+              At least 8 characters.
+            </span>
+          )}
         </label>
-        {message && <div className={`auth-msg ${message.kind}`}>{message.text}</div>}
+        {message && (
+          <div className={`auth-msg ${message.kind}`} role={message.kind === 'error' ? 'alert' : 'status'}>
+            {message.text}
+          </div>
+        )}
         <button className="btn primary" type="submit" disabled={busy}>
           {busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Sign up'}
         </button>
@@ -63,6 +72,6 @@ export default function Auth() {
         </button>
         <p className="auth-note">Your cards are private. Only you can see and change them.</p>
       </form>
-    </div>
+    </main>
   )
 }

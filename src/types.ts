@@ -12,6 +12,9 @@ export interface CardData {
   position: number
 }
 
+/** A keyboard/screen-reader friendly way to move a card: to another column, or up/down within its column. */
+export type MoveAction = Status | 'up' | 'down'
+
 export const COLUMNS: { id: Status; label: string }[] = [
   { id: 'backlog', label: 'Backlog' },
   { id: 'in-progress', label: 'In Progress' },

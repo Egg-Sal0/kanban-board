@@ -5,11 +5,11 @@ import Board from './components/Board'
 import CardModal from './components/CardModal'
 import { supabase } from './lib/supabase'
 import { sanitizeCard, sanitizeCards } from './lib/validate'
-import { PRIORITIES } from './types'
-import type { CardData, Priority, Status } from './types'
+import { COLUMNS, PRIORITIES } from './types'
+import type { CardData, MoveAction, Priority, Status } from './types'
 
 const LOCAL_KEY = 'kanban-board-v1' // cards saved in this browser before accounts existed
-const UNDO_MS = 6000
+const UNDO_MS = 15000 // long enough for keyboard and screen-reader users; paused while hovered/focused
 
 type Row = {
   id: string
@@ -43,6 +43,7 @@ function readLocal(): CardData[] {
 
 const byPosition = (a: CardData, b: CardData) => a.position - b.position
 const nextPosition = (cs: CardData[]) => cs.reduce((m, c) => Math.max(m, c.position), 0) + 1
+const labelOf = (s: Status) => COLUMNS.find((c) => c.id === s)?.label ?? s
 
 type ModalState = { card: CardData | null; status: Status } | null
 
@@ -59,7 +60,14 @@ export default function App() {
     return () => data.subscription.unsubscribe()
   }, [])
 
-  if (!ready) return <div className="welcome">Loading…</div>
+  if (!ready)
+    return (
+      <main>
+        <div className="welcome" role="status">
+          Loading…
+        </div>
+      </main>
+    )
   if (!session) return <Auth />
   // key resets all board state when a different person signs in
   return <BoardApp key={session.user.id} email={session.user.email ?? ''} />
@@ -75,8 +83,14 @@ function BoardApp({ email }: { email: string }) {
   const [assigneeFilter, setAssigneeFilter] = useState('')
   const [priorityFilter, setPriorityFilter] = useState<Priority | ''>('')
   const [localCards, setLocalCards] = useState<CardData[]>(readLocal)
+  const [announcement, setAnnouncement] = useState('')
   const undoTimer = useRef<number | undefined>(undefined)
   const fileInput = useRef<HTMLInputElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const pendingFocus = useRef<string | null>(null)
+
+  // Screen-reader announcements (polite live region). The non-breaking space lets an identical message repeat.
+  const announce = (message: string) => setAnnouncement((prev) => (prev === message ? message + ' ' : message))
 
   const reload = useCallback(async () => {
     const { data, error } = await supabase.from('cards').select('*').order('position', { ascending: true })
@@ -93,6 +107,14 @@ function BoardApp({ email }: { email: string }) {
   }, [reload])
 
   useEffect(() => () => window.clearTimeout(undoTimer.current), [])
+
+  // After a keyboard/menu move the card is re-created in its new spot; put focus back on it.
+  useEffect(() => {
+    const id = pendingFocus.current
+    if (!id) return
+    pendingFocus.current = null
+    document.querySelector<HTMLElement>(`[data-card-id="${id}"] .card-open`)?.focus()
+  }, [cards])
 
   // Run a database write. If it fails, tell the user and re-sync from the server so the screen never lies.
   const run = async (p: PromiseLike<{ error: unknown }>, failMessage: string) => {
@@ -119,6 +141,27 @@ function BoardApp({ email }: { email: string }) {
     )
   }, [cards, query, assigneeFilter, priorityFilter])
 
+  // Tell screen-reader users how many cards match after the filters change (debounced while typing).
+  const filterKey = `${query.trim()}|${assigneeFilter}|${priorityFilter}`
+  const lastFilterKey = useRef(filterKey)
+  useEffect(() => {
+    if (lastFilterKey.current === filterKey) return
+    lastFilterKey.current = filterKey
+    const t = window.setTimeout(() => announce(`${visibleCards.length} of ${cards.length} cards shown.`), 600)
+    return () => window.clearTimeout(t)
+  }, [filterKey])
+
+  const startUndoTimer = () => {
+    window.clearTimeout(undoTimer.current)
+    undoTimer.current = window.setTimeout(() => setDeleted(null), UNDO_MS)
+  }
+  const pauseUndoTimer = () => window.clearTimeout(undoTimer.current)
+  const dismissToast = () => {
+    pauseUndoTimer()
+    setDeleted(null)
+    addButton.current?.focus()
+  }
+
   const save = (data: Omit<CardData, 'id' | 'position'>, existing: CardData | null) => {
     if (existing) {
       setCards((cs) => cs.map((c) => (c.id === existing.id ? { ...c, ...data } : c)))
@@ -135,10 +178,12 @@ function BoardApp({ email }: { email: string }) {
           .eq('id', existing.id),
         "Couldn't save your changes.",
       )
+      announce(`Saved “${data.title}”.`)
     } else {
       const card: CardData = { ...data, id: crypto.randomUUID(), position: nextPosition(cards) }
       setCards((cs) => [...cs, card])
       run(supabase.from('cards').insert(toRow(card)), "Couldn't create the card.")
+      announce(`Added “${card.title}” to ${labelOf(card.status)}.`)
     }
     setModal(null)
   }
@@ -149,9 +194,11 @@ function BoardApp({ email }: { email: string }) {
     setDeleted(card)
     setCards((cs) => cs.filter((c) => c.id !== id))
     setModal(null)
-    window.clearTimeout(undoTimer.current)
-    undoTimer.current = window.setTimeout(() => setDeleted(null), UNDO_MS)
+    startUndoTimer()
     run(supabase.from('cards').delete().eq('id', id), "Couldn't delete the card.")
+    // (the undo toast below is a status region, so it announces the deletion itself)
+    // The deleted card's button is gone; don't leave keyboard focus stranded on the page body.
+    addButton.current?.focus()
   }
 
   const undoDelete = () => {
@@ -159,8 +206,10 @@ function BoardApp({ email }: { email: string }) {
     const card = deleted
     setCards((cs) => [...cs, card].sort(byPosition))
     run(supabase.from('cards').insert(toRow(card)), "Couldn't restore the card.")
-    window.clearTimeout(undoTimer.current)
+    pauseUndoTimer()
     setDeleted(null)
+    pendingFocus.current = card.id
+    announce(`Restored “${card.title}”.`)
   }
 
   // Move a card to a column, placing it before `beforeId` (or at the end).
@@ -176,6 +225,28 @@ function BoardApp({ email }: { email: string }) {
     const moved = { ...card, status, position }
     setCards(at === -1 ? [...rest, moved] : [...rest.slice(0, at), moved, ...rest.slice(at)])
     run(supabase.from('cards').update({ status, position }).eq('id', id), "Couldn't move the card.")
+  }
+
+  // Non-drag way to move a card: to another column, or up/down within its column.
+  const moveCard = (card: CardData, action: MoveAction) => {
+    if (action === 'up' || action === 'down') {
+      const column = cards.filter((c) => c.status === card.status)
+      const i = column.findIndex((c) => c.id === card.id)
+      const j = action === 'up' ? i - 1 : i + 1
+      if (j < 0 || j >= column.length) {
+        announce(`“${card.title}” is already at the ${action === 'up' ? 'top' : 'bottom'} of ${labelOf(card.status)}.`)
+        return
+      }
+      const before = action === 'up' ? column[j].id : (column[j + 1]?.id ?? null)
+      pendingFocus.current = card.id
+      move(card.id, card.status, before)
+      announce(`Moved “${card.title}” ${action}: position ${j + 1} of ${column.length} in ${labelOf(card.status)}.`)
+    } else {
+      const total = cards.filter((c) => c.status === action).length + 1
+      pendingFocus.current = card.id
+      move(card.id, action, null)
+      announce(`Moved “${card.title}” to ${labelOf(action)}: position ${total} of ${total}.`)
+    }
   }
 
   const exportJson = () => {
@@ -195,6 +266,7 @@ function BoardApp({ email }: { email: string }) {
     const rows = incoming.map((c, i) => toRow({ ...c, id: crypto.randomUUID(), position: base + i }))
     const { error } = await supabase.from('cards').insert(rows)
     if (error) setError(failMessage)
+    else announce(`Added ${rows.length} cards.`)
     await reload()
     return !error
   }
@@ -222,6 +294,9 @@ function BoardApp({ email }: { email: string }) {
 
   return (
     <div className="app">
+      <a className="skip-link" href="#board">
+        Skip to board
+      </a>
       <header className="app-header">
         <h1>Team Kanban Board</h1>
         <div className="toolbar">
@@ -229,10 +304,11 @@ function BoardApp({ email }: { email: string }) {
             type="search"
             className="search"
             placeholder="Search title or assignee…"
+            aria-label="Search cards by title or assignee"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
+          <select aria-label="Filter by assignee" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
             <option value="">All assignees</option>
             {assignees.map((a) => (
               <option key={a} value={a}>
@@ -240,7 +316,11 @@ function BoardApp({ email }: { email: string }) {
               </option>
             ))}
           </select>
-          <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value as Priority | '')}>
+          <select
+            aria-label="Filter by priority"
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value as Priority | '')}
+          >
             <option value="">All priorities</option>
             {PRIORITIES.map((p) => (
               <option key={p} value={p}>
@@ -257,10 +337,10 @@ function BoardApp({ email }: { email: string }) {
                 setPriorityFilter('')
               }}
             >
-              Clear
+              Clear filters
             </button>
           )}
-          <span className="divider" />
+          <span className="divider" aria-hidden="true" />
           <button className="btn" onClick={exportJson} disabled={!cards.length} title="Download a backup (contains names)">
             Export
           </button>
@@ -277,11 +357,17 @@ function BoardApp({ email }: { email: string }) {
               e.target.value = ''
             }}
           />
-          <button className="btn primary" onClick={() => setModal({ card: null, status: 'backlog' })}>
+          <button
+            ref={addButton}
+            data-return-focus
+            className="btn primary"
+            onClick={() => setModal({ card: null, status: 'backlog' })}
+          >
             + Add Card
           </button>
-          <span className="divider" />
+          <span className="divider" aria-hidden="true" />
           <span className="whoami" title={email}>
+            <span className="sr-only">Signed in as </span>
             {email}
           </span>
           <button className="btn" onClick={() => supabase.auth.signOut()}>
@@ -289,6 +375,11 @@ function BoardApp({ email }: { email: string }) {
           </button>
         </div>
       </header>
+
+      {/* Screen-reader announcements for moves, saves, deletes and filter results */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
 
       {error && (
         <div className="banner error" role="alert">
@@ -298,7 +389,7 @@ function BoardApp({ email }: { email: string }) {
       )}
 
       {localCards.length > 0 && !loading && (
-        <div className="banner info">
+        <div className="banner info" role="status">
           <span>
             Found {localCards.length} card(s) saved in this browser from before sign-in. Add them to your account?
           </span>
@@ -309,8 +400,8 @@ function BoardApp({ email }: { email: string }) {
 
       {!loading && cards.length === 0 && (
         <div className="welcome">
-          <strong>No cards yet.</strong> Click <em>+ Add Card</em> to create one, then drag cards between columns as work
-          progresses. Your cards are private to your account.
+          <strong>No cards yet.</strong> Choose <em>+ Add Card</em> to create one. Move cards between columns by dragging,
+          or with the “Move…” menu on each card. Your cards are private to your account.
         </div>
       )}
 
@@ -318,6 +409,7 @@ function BoardApp({ email }: { email: string }) {
         cards={visibleCards}
         filtering={filtering}
         onMove={move}
+        onMoveTo={moveCard}
         onEdit={(card) => setModal({ card, status: card.status })}
         onDelete={remove}
         onAdd={(status) => setModal({ card: null, status })}
@@ -335,7 +427,15 @@ function BoardApp({ email }: { email: string }) {
       )}
 
       {deleted && (
-        <div className="toast" role="status">
+        <div
+          className="toast"
+          role="status"
+          onMouseEnter={pauseUndoTimer}
+          onMouseLeave={startUndoTimer}
+          onFocus={pauseUndoTimer}
+          onBlur={startUndoTimer}
+          onKeyDown={(e) => e.key === 'Escape' && dismissToast()}
+        >
           <span>Deleted “{deleted.title}”</span>
           <button onClick={undoDelete}>Undo</button>
         </div>

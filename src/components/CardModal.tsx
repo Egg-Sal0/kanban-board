@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { COLUMNS, PRIORITIES } from '../types'
 import { LIMITS } from '../lib/validate'
 import type { CardData, Priority, Status } from '../types'
@@ -18,6 +18,21 @@ export default function CardModal({ card, initialStatus, assignees, onSave, onDe
   const [priority, setPriority] = useState<Priority>(card?.priority ?? 'Medium')
   const [dueDate, setDueDate] = useState(card?.dueDate ?? '')
   const [status, setStatus] = useState<Status>(card?.status ?? initialStatus)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+
+  // A native modal <dialog> traps focus, makes the page behind inert, and handles Escape.
+  // On close we return focus to whatever opened it (or to the "+ Add Card" button if that card is gone).
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const opener = document.activeElement as HTMLElement | null
+    dialog.showModal()
+    return () => {
+      dialog.close()
+      if (opener && document.contains(opener)) opener.focus()
+      else document.querySelector<HTMLElement>('[data-return-focus]')?.focus()
+    }
+  }, [])
 
   const dirty =
     title !== (card?.title ?? '') ||
@@ -27,25 +42,35 @@ export default function CardModal({ card, initialStatus, assignees, onSave, onDe
     status !== (card?.status ?? initialStatus)
 
   return (
-    <div
-      className="overlay"
+    <dialog
+      ref={dialogRef}
+      className="modal"
+      aria-labelledby="card-modal-title"
+      onCancel={(e) => {
+        e.preventDefault() // we close it ourselves so React state stays in sync
+        onClose()
+      }}
       // Only dismiss on a backdrop click when nothing has been typed, so edits aren't lost by a stray click.
       onMouseDown={(e) => e.target === e.currentTarget && !dirty && onClose()}
     >
       <form
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        onKeyDown={(e) => e.key === 'Escape' && onClose()}
         onSubmit={(e) => {
           e.preventDefault()
           onSave({ title: title.trim(), assignee: assignee.trim(), priority, dueDate, status })
         }}
       >
-        <h2>{card ? 'Edit Card' : 'New Card'}</h2>
+        <h2 id="card-modal-title">{card ? 'Edit Card' : 'New Card'}</h2>
         <label>
-          Title
-          <input value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus maxLength={LIMITS.title} />
+          <span>
+            Title <span className="optional">(required)</span>
+          </span>
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+            autoFocus
+            maxLength={LIMITS.title}
+          />
         </label>
         <label>
           Status
@@ -58,8 +83,15 @@ export default function CardModal({ card, initialStatus, assignees, onSave, onDe
           </select>
         </label>
         <label>
-          Assignee <span className="optional">(optional)</span>
-          <input value={assignee} onChange={(e) => setAssignee(e.target.value)} list="assignee-options" maxLength={LIMITS.assignee} />
+          <span>
+            Assignee <span className="optional">(optional)</span>
+          </span>
+          <input
+            value={assignee}
+            onChange={(e) => setAssignee(e.target.value)}
+            list="assignee-options"
+            maxLength={LIMITS.assignee}
+          />
           <datalist id="assignee-options">
             {assignees.map((a) => (
               <option key={a} value={a} />
@@ -75,7 +107,9 @@ export default function CardModal({ card, initialStatus, assignees, onSave, onDe
           </select>
         </label>
         <label>
-          Due date <span className="optional">(optional)</span>
+          <span>
+            Due date <span className="optional">(optional)</span>
+          </span>
           <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </label>
         <div className="actions">
@@ -93,6 +127,6 @@ export default function CardModal({ card, initialStatus, assignees, onSave, onDe
           </button>
         </div>
       </form>
-    </div>
+    </dialog>
   )
 }
